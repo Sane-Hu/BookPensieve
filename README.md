@@ -311,4 +311,4 @@ The current implementation supports the full local upload -> extract/OCR -> meta
 
 ## License
 
-No license has been specified yet. Add a license before distributing or publishing the project.
+This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
