@@ -4,11 +4,11 @@ BookPensieve is a local-first AI reading room for PDF books. Upload a book, let 
 
 It is built for students, researchers, academics, and serious readers who want a private way to explore textbooks, papers, novels, and scanned documents using local or OpenAI-compatible model servers such as LM Studio and Ollama.
 
-![BookPensieve library screenshot placeholder](docs/screenshots/library.png)
-_Screenshot placeholder: Library view with uploaded books._
+![BookPensieve library screenshot](docs/screenshots/Library.png)
+_Library view with uploaded books._
 
-![BookPensieve chat screenshot placeholder](docs/screenshots/chat.png)
-_Screenshot placeholder: Streaming chat with book-grounded citations._
+![BookPensieve chat screenshot](docs/screenshots/chat.png)
+_Streaming chat with book-grounded citations._
 
 ## Features
 
@@ -27,6 +27,9 @@ _Screenshot placeholder: Streaming chat with book-grounded citations._
 ## Architecture Overview
 
 BookPensieve is a modular monolith. `app.py` owns HTTP routes, templates, background tasks, model settings, and in-memory chat sessions. The domain work lives in small modules under `src/`.
+
+![BookPensieve Architecture](docs/screenshots/Architecture.png)
+_High-level architecture of BookPensieve._
 
 ```mermaid
 flowchart TD
@@ -207,11 +210,11 @@ http://localhost:8000
 6. Use **Re-index Book** from the profile page if the index status shows zero chunks.
 7. Use **Delete Book** to remove the uploaded PDF, processed JSON, Chroma chunks, and memory state.
 
-![BookPensieve upload screenshot placeholder](docs/screenshots/upload.png)
-_Screenshot placeholder: PDF upload flow._
+![BookPensieve upload screenshot](docs/screenshots/upload.png)
+_PDF upload flow._
 
-![BookPensieve profile screenshot placeholder](docs/screenshots/profile.png)
-_Screenshot placeholder: Book profile with extraction and indexing status._
+![BookPensieve profile screenshot](docs/screenshots/profile.png)
+_Book profile with extraction and indexing status._
 
 ## Routes
 

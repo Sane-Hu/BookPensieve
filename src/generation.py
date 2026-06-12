@@ -61,7 +61,7 @@ _NO_CONTEXT_SYSTEM_RELAXED = (
 _FACT_LOOKUP_SYSTEM = (
     "Answer the user's question concisely using ONLY the provided book excerpts. "
     "If the answer is not in the context, say so honestly — do not hallucinate. "
-    "Cite sources inline using [Section X, Page Y] format."
+    "Cite sources inline using [Section X, Page Y] format (or just [Page Y] if section is unknown)."
 )
 
 _SUMMARY_SYSTEM = (
@@ -98,8 +98,11 @@ def _format_contexts(contexts: list) -> str:
     parts = []
     for idx, ctx in enumerate(contexts):
         page = ctx.get("metadata", {}).get("page_num", "?")
-        section = ctx.get("metadata", {}).get("section_title", "Unknown Section")
-        parts.append(f"[Citation {idx + 1}, {section}, Page {page}]:\n{ctx['text']}")
+        section = ctx.get("metadata", {}).get("section_title", "")
+        if not section or section in ("Unknown", "Unknown Section"):
+            parts.append(f"[Citation {idx + 1}, Page {page}]:\n{ctx['text']}")
+        else:
+            parts.append(f"[Citation {idx + 1}, {section}, Page {page}]:\n{ctx['text']}")
     return "\n\n".join(parts)
 
 # ---------------------------------------------------------------------------
