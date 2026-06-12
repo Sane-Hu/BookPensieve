@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}Upload a Book — BookPensieve{% endblock %}
+{% block meta_description %}Upload a PDF book to BookPensieve to start chatting with it.{% endblock %}
+
+{% block head %}
+<style>
+    .drop-zone {
+        border: 2px dashed var(--border);
+        border-radius: var(--radius-lg);
+        padding: 3rem 2rem;
+        text-align: center;
+        cursor: pointer;
+        transition: border-color 0.2s, background 0.2s;
+        background: var(--surface-warm);
+    }
+    .drop-zone:hover,
+    .drop-zone.drag-over {
+        border-color: var(--primary);
+        background: var(--accent-bg);
+    }
+    .drop-zone .drop-icon { font-size: 3rem; margin-bottom: 0.75rem; }
+    .drop-zone p { color: var(--text-muted); margin: 0.5rem 0 0; font-size: 0.9rem; }
+    #file-name-display {
+        margin-top: 1rem;
+        font-size: 0.875rem;
+        font-weight: 500;
+        color: var(--primary);
+        min-height: 1.5rem;
+    }
+    .pipeline-steps {
+        display: flex;
+        flex-direction: column;
+        gap: 0.6rem;
+        margin-top: 1.5rem;
+        padding: 1rem 1.25rem;
+        background: var(--bg-alt);
+        border-radius: var(--radius);
+        font-size: 0.85rem;
+        color: var(--text-muted);
+    }
+    .pipeline-steps .step { display: flex; align-items: center; gap: 0.5rem; }
+    .step-icon { font-size: 1rem; width: 1.5rem; text-align: center; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div style="max-width: 560px; margin: 0 auto;">
+    <h1 class="serif" style="font-size: 1.8rem; margin-bottom: 0.25rem;">Add a New Book</h1>
+    <p style="color: var(--text-muted); margin-bottom: 2rem;">Upload a PDF — text-based or scanned — and BookPensieve will read, index, and get ready to discuss it with you.</p>
+
+    <div class="card">
+        <form hx-post="/upload" hx-encoding="multipart/form-data" hx-target="body" id="upload-form">
+            <!-- Drag-and-drop zone -->
+            <div class="drop-zone" id="drop-zone" onclick="document.getElementById('file-input').click()">
+                <div class="drop-icon">📄</div>
+                <strong style="font-size: 1rem; color: var(--text);">Click to browse or drag & drop</strong>
+                <p>PDF files only · No size limit</p>
+            </div>
+
+            <!-- Hidden actual file input -->
+            <input type="file" name="file" id="file-input" accept=".pdf" required
+                   style="display: none;" onchange="onFileSelected(this)">
+
+            <div id="file-name-display"></div>
+
+            <button type="submit" class="btn" style="width: 100%; margin-top: 1.25rem; justify-content: center; font-size: 1rem; padding: 0.75rem;"
+                    id="upload-btn" disabled>
+                Upload &amp; Process
+            </button>
+        </form>
+
+        <!-- What happens next -->
+        <div class="pipeline-steps">
+            <div class="step"><span class="step-icon">🔍</span> Text extraction (PyMuPDF) with OCR fallback for scanned pages</div>
+            <div class="step"><span class="step-icon">🏷️</span> LLM metadata inference — title, author, summary, tags</div>
+            <div class="step"><span class="step-icon">🔢</span> Adaptive chunking &amp; embedding into ChromaDB</div>
+            <div class="step"><span class="step-icon">💬</span> Ready to chat!</div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const dropZone = document.getElementById('drop-zone');
+    const fileInput = document.getElementById('file-input');
+    const uploadBtn = document.getElementById('upload-btn');
+    const display  = document.getElementById('file-name-display');
+
+    function onFileSelected(input) {
+        if (input.files && input.files[0]) {
+            display.textContent = '📄 ' + input.files[0].name;
+            uploadBtn.disabled = false;
+        }
+    }
+
+    dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+    dropZone.addEventListener('drop', e => {
+        e.preventDefault();
+        dropZone.classList.remove('drag-over');
+        const files = e.dataTransfer.files;
+        if (files.length && files[0].type === 'application/pdf') {
+            fileInput.files = files;
+            onFileSelected(fileInput);
+        }
+    });
+
+    // Show loading state on submit
+    document.getElementById('upload-form').addEventListener('submit', () => {
+        uploadBtn.textContent = 'Uploading…';
+        uploadBtn.disabled = true;
+    });
+</script>
+{% endblock %}

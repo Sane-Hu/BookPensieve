@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Processing Book — BookPensieve{% endblock %}
+
+{% block head %}
+<style>
+    .progress-ring { animation: spin 1.5s linear infinite; }
+    @keyframes spin { 100% { transform: rotate(360deg); } }
+
+    .step-list { list-style: none; padding: 0; margin: 1.5rem 0 0; }
+    .step-list li {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.6rem 0;
+        border-bottom: 1px solid var(--border);
+        font-size: 0.9rem;
+        color: var(--text-muted);
+        animation: fadeInUp 0.4s ease forwards;
+        opacity: 0;
+    }
+    .step-list li:last-child { border-bottom: none; }
+    .step-list li:nth-child(1) { animation-delay: 0.1s; }
+    .step-list li:nth-child(2) { animation-delay: 0.3s; }
+    .step-list li:nth-child(3) { animation-delay: 0.5s; }
+    .step-list li:nth-child(4) { animation-delay: 0.7s; }
+    .step-icon { font-size: 1.2rem; width: 1.75rem; text-align: center; flex-shrink: 0; }
+    .pulse { animation: pulse 2s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="card fade-in" style="max-width: 520px; margin: 0 auto; text-align: center; padding: 2.5rem;"
+     hx-get="/processing/{{ file_hash }}" 
+     hx-trigger="every 3s" 
+     hx-swap="outerHTML">
+
+    <!-- Animated spinner SVG -->
+    <svg class="progress-ring" width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"
+         style="margin-bottom: 1.5rem;">
+        <circle cx="32" cy="32" r="28" stroke="var(--border)" stroke-width="5"/>
+        <circle cx="32" cy="32" r="28"
+                stroke="var(--primary)"
+                stroke-width="5"
+                stroke-linecap="round"
+                stroke-dasharray="88 88"
+                stroke-dashoffset="66"
+                transform="rotate(-90 32 32)"/>
+    </svg>
+
+    <h1 class="serif" style="font-size: 1.6rem; margin: 0 0 0.5rem;">Reading your book…</h1>
+    <p style="color: var(--text-muted); margin: 0 0 0.25rem;">
+        BookPensieve is extracting, analysing, and indexing the content.<br>
+        <strong>This page refreshes automatically every 3 seconds.</strong>
+    </p>
+
+    <ul class="step-list">
+        <li><span class="step-icon">🔍</span> <span>Extracting text &amp; running OCR on scanned pages <span class="pulse">…</span></span></li>
+        <li><span class="step-icon">🏷️</span> <span>Inferring title, author, summary &amp; tags via LLM (warming up model)</span></li>
+        <li><span class="step-icon">🔢</span> <span>Chunking &amp; generating embeddings</span></li>
+        <li><span class="step-icon">✅</span> <span>Saving to ChromaDB — almost there!</span></li>
+    </ul>
+
+    <p style="font-size: 0.75rem; color: var(--text-faint); margin-top: 1.5rem; font-family: monospace;">
+        job: {{ file_hash[:12] }}…
+    </p>
+</div>
+{% endblock %}

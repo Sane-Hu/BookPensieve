@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Error — BookPensieve{% endblock %}
+
+{% block content %}
+<div class="card fade-in" style="max-width: 560px; margin: 2rem auto; text-align: center; padding: 3rem 2rem;">
+    <div style="font-size: 3rem; margin-bottom: 1rem;">⚠️</div>
+    <h1 class="serif" style="font-size: 1.6rem; margin: 0 0 0.75rem; color: var(--error);">Processing Failed</h1>
+    <p style="color: var(--text-muted); line-height: 1.7; margin-bottom: 1.5rem;">
+        BookPensieve encountered an error while processing your book. Here are the details:
+    </p>
+    <div style="
+        background: var(--error-bg);
+        border: 1px solid rgba(192,57,43,.2);
+        border-radius: var(--radius);
+        padding: 1rem 1.25rem;
+        text-align: left;
+        font-size: 0.875rem;
+        font-family: monospace;
+        color: var(--error);
+        white-space: pre-wrap;
+        word-break: break-word;
+        margin-bottom: 2rem;
+    ">{{ message }}</div>
+    <div style="display: flex; gap: 1rem; justify-content: center;">
+        <a href="/upload" class="btn">Try Again</a>
+        <a href="/" class="btn btn-secondary">Go to Library</a>
+    </div>
+</div>
+{% endblock %}

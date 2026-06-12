@@ -1,0 +1,416 @@
+{% extends "base.html" %}
+{% block title %}Chat: {{ metadata.title or 'Book' }} — BookPensieve{% endblock %}
+{% block meta_description %}Chat with {{ metadata.title or 'your book' }} on BookPensieve.{% endblock %}
+
+{% block head %}
+<style>
+    /* ── Layout ── */
+    .chat-layout {
+        display: flex;
+        flex-direction: column;
+        height: calc(100vh - var(--header-h) - 5rem);
+        min-height: 400px;
+    }
+
+    .chat-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding-bottom: 0.75rem;
+        border-bottom: 1px solid var(--border);
+        margin-bottom: 1rem;
+        flex-shrink: 0;
+    }
+    .chat-header h2 { margin: 0; font-size: 1.25rem; }
+    .chat-header .actions { display: flex; gap: 0.5rem; }
+
+    /* ── Message list ── */
+    .message-list {
+        flex: 1;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+        padding: 0.5rem 0;
+        scroll-behavior: smooth;
+    }
+
+    /* ── Bubbles ── */
+    .msg {
+        display: flex;
+        flex-direction: column;
+        animation: fadeInUp 0.25s ease forwards;
+    }
+    .msg-user     { align-items: flex-end; }
+    .msg-assistant { align-items: flex-start; }
+
+    .bubble {
+        max-width: 78%;
+        padding: 0.85rem 1.1rem;
+        border-radius: 16px;
+        line-height: 1.65;
+        font-size: 0.9rem;
+        white-space: pre-wrap;
+        word-break: break-word;
+    }
+    .bubble-user {
+        background: var(--primary);
+        color: #fff;
+        border-bottom-right-radius: 4px;
+        box-shadow: 0 2px 8px rgba(139,69,19,.2);
+    }
+    .bubble-assistant {
+        background: var(--surface);
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-bottom-left-radius: 4px;
+        box-shadow: var(--shadow-sm);
+    }
+
+    /* ── Role labels ── */
+    .role-label {
+        font-size: 0.72rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        margin-bottom: 0.3rem;
+        color: var(--text-faint);
+    }
+    .msg-user .role-label { text-align: right; }
+
+    /* ── Empty state ── */
+    .chat-empty {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        color: var(--text-faint);
+        gap: 0.5rem;
+        padding: 3rem 0;
+    }
+    .chat-empty .empty-icon { font-size: 3rem; }
+
+    /* ── Input bar ── */
+    .chat-input-bar {
+        display: flex;
+        gap: 0.75rem;
+        align-items: flex-end;
+        padding-top: 1rem;
+        border-top: 1px solid var(--border);
+        flex-shrink: 0;
+    }
+    #chat-input {
+        flex: 1;
+        resize: none;
+        min-height: 46px;
+        max-height: 140px;
+        overflow-y: auto;
+        border-radius: var(--radius);
+        padding: 0.65rem 0.9rem;
+        font-family: 'Inter', sans-serif;
+        font-size: 0.9rem;
+    }
+    #send-btn {
+        height: 46px;
+        padding: 0 1.25rem;
+        flex-shrink: 0;
+    }
+    #send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="chat-layout">
+
+    <!-- Header -->
+    <div class="chat-header">
+        <div>
+            <h2 class="serif">{{ metadata.title or 'Untitled Book' }}</h2>
+            <p style="margin: 0.1rem 0 0; font-size: 0.8rem; color: var(--text-faint); font-style: italic;">
+                {{ metadata.author or '' }}
+            </p>
+        </div>
+        <div class="actions">
+            <a href="/book/{{ file_hash }}" class="btn btn-secondary btn-sm">← Profile</a>
+            <form action="/chat/{{ file_hash }}/clear" method="post" style="margin: 0;">
+                <button type="submit" class="btn btn-secondary btn-sm"
+                        onclick="return confirm('Clear chat history?')">🗑 Clear</button>
+            </form>
+        </div>
+    </div>
+
+    {% if no_index_warning %}
+    <!-- Book not indexed — show dismissible banner -->
+    <div id="no-index-banner" style="
+        background: rgba(185,110,0,.12);
+        border: 1px solid rgba(185,110,0,.35);
+        border-radius: var(--radius);
+        padding: 0.65rem 1rem;
+        margin-bottom: 0.75rem;
+        font-size: 0.85rem;
+        color: #7a4800;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 1rem;
+        flex-shrink: 0;
+    ">
+        <span>⚠️ <strong>This book has not been indexed.</strong> Answers will use general knowledge only — no book-specific context.</span>
+        <span style="white-space: nowrap; display: flex; gap: 0.5rem; align-items: center;">
+            <a href="/book/{{ file_hash }}" style="font-weight: 600; color: #7a4800; text-decoration: underline;">
+                Re-index →
+            </a>
+            <button onclick="document.getElementById('no-index-banner').remove()"
+                    style="background: none; border: none; cursor: pointer; font-size: 1.1rem; color: #7a4800; padding: 0; line-height: 1;">
+                ×
+            </button>
+        </span>
+    </div>
+    {% endif %}
+
+
+    <!--
+        Message list.
+        Server renders the FULL history on page load (GET /chat/{hash}).
+        After that, all new messages are appended exclusively by JavaScript —
+        the page never reloads during a chat session.
+    -->
+    <div class="message-list" id="message-list">
+        {% if messages %}
+            {% for msg in messages %}
+            <div class="msg msg-{{ msg.role }}">
+                <span class="role-label">{{ 'You' if msg.role == 'user' else 'BookPensieve' }}</span>
+                <div class="bubble bubble-{{ msg.role }}">{{ msg.content }}</div>
+            </div>
+            {% endfor %}
+        {% else %}
+        <div class="chat-empty" id="empty-state">
+            <div class="empty-icon">📖</div>
+            <p style="margin: 0; font-size: 0.95rem; font-weight: 500;">Ask anything about this book</p>
+            <p style="margin: 0; font-size: 0.82rem;">Facts, summaries, quotes, analysis — BookPensieve is ready.</p>
+        </div>
+        {% endif %}
+
+        <!-- Anchor used for scroll-to-bottom; new bubbles are inserted before this -->
+        <div id="messages-end" style="height: 1px;"></div>
+    </div>
+
+    <!-- Input bar -->
+    <div class="chat-input-bar">
+        <textarea
+            id="chat-input"
+            placeholder="Ask about {{ metadata.title or 'the book' }}…"
+            rows="1"
+            onkeydown="handleKey(event)"
+            oninput="autoResize(this); updateSendBtn();"
+        ></textarea>
+        <button class="btn" id="send-btn" onclick="sendMessage()" disabled>
+            Send ↵
+        </button>
+    </div>
+</div>
+
+<script>
+(function () {
+    'use strict';
+
+    const FILE_HASH   = "{{ file_hash }}";
+    const messagesEnd = document.getElementById('messages-end');
+    const input       = document.getElementById('chat-input');
+    const sendBtn     = document.getElementById('send-btn');
+
+    let streamingActive = false;   // prevents double-sends
+    let activeSource    = null;    // current EventSource (so we can cancel it)
+
+    // Scroll to bottom on initial load
+    scrollToBottom(false);
+
+    // ── Utility ─────────────────────────────────────────────────────────────
+
+    function scrollToBottom(smooth = true) {
+        messagesEnd.scrollIntoView({ behavior: smooth ? 'smooth' : 'instant' });
+    }
+
+    function autoResize(el) {
+        el.style.height = 'auto';
+        el.style.height = Math.min(el.scrollHeight, 140) + 'px';
+    }
+
+    function updateSendBtn() {
+        sendBtn.disabled = input.value.trim() === '' || streamingActive;
+    }
+
+    function handleKey(e) {
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            sendMessage();
+        }
+    }
+
+    function escapeHtml(text) {
+        return text
+            .replace(/&/g,  '&amp;')
+            .replace(/</g,  '&lt;')
+            .replace(/>/g,  '&gt;')
+            .replace(/"/g,  '&quot;')
+            .replace(/'/g,  '&#39;');
+    }
+
+    // ── DOM helpers ──────────────────────────────────────────────────────────
+
+    function appendMessage(role, text) {
+        const wrapper = document.createElement('div');
+        wrapper.className = `msg msg-${role} fade-in`;
+
+        const label = document.createElement('span');
+        label.className = 'role-label';
+        label.textContent = role === 'user' ? 'You' : 'BookPensieve';
+
+        const bubble = document.createElement('div');
+        bubble.className = `bubble bubble-${role}`;
+
+        if (role === 'user') {
+            // Escape HTML for user content
+            bubble.textContent = text;
+        } else {
+            bubble.innerHTML = text; // assistant content may contain formatted text
+        }
+
+        wrapper.appendChild(label);
+        wrapper.appendChild(bubble);
+        messagesEnd.before(wrapper);
+        scrollToBottom();
+        return bubble;   // return the bubble element for live streaming updates
+    }
+
+    function appendTypingBubble() {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'msg msg-assistant fade-in';
+        wrapper.id = 'streaming-wrapper';
+
+        const label = document.createElement('span');
+        label.className = 'role-label';
+        label.textContent = 'BookPensieve';
+
+        const bubble = document.createElement('div');
+        bubble.className = 'bubble bubble-assistant';
+        bubble.id = 'streaming-bubble';
+        bubble.innerHTML = '<span class="typing-indicator"><span></span><span></span><span></span></span>';
+
+        wrapper.appendChild(label);
+        wrapper.appendChild(bubble);
+        messagesEnd.before(wrapper);
+        scrollToBottom();
+        return bubble;
+    }
+
+    function finishStream(bubble) {
+        bubble.removeAttribute('id');
+        const wrapper = document.getElementById('streaming-wrapper');
+        if (wrapper) wrapper.removeAttribute('id');
+        streamingActive = false;
+        updateSendBtn();
+        input.focus();
+    }
+
+    // ── Main send logic ──────────────────────────────────────────────────────
+
+    function sendMessage() {
+        const query = input.value.trim();
+        if (!query || streamingActive) return;
+
+        // Lock UI
+        input.value = '';
+        autoResize(input);
+        streamingActive = true;
+        updateSendBtn();
+
+        // Remove the "empty" placeholder if it's still showing
+        const emptyState = document.getElementById('empty-state');
+        if (emptyState) emptyState.remove();
+
+        // 1. Show user bubble immediately (optimistic)
+        appendMessage('user', query);
+
+        // 2. Show typing indicator for the assistant
+        const assistantBubble = appendTypingBubble();
+
+        // 3. Open SSE stream — this is the ONLY network call.
+        //    The server saves the user message, runs the pipeline,
+        //    and streams tokens back. No separate /message endpoint needed.
+        let accumulated = '';
+        let firstToken  = true;
+
+        if (activeSource) {
+            activeSource.close();
+        }
+
+        activeSource = new EventSource(
+            `/chat/${FILE_HASH}/stream?query=${encodeURIComponent(query)}`
+        );
+
+        activeSource.addEventListener('warning', function (e) {
+            const bubble = document.getElementById('streaming-bubble');
+            if (!bubble) return;
+            if (e.data === 'low_confidence') {
+                const warning = document.createElement('div');
+                warning.style.cssText = "font-size: 0.75rem; color: #b96e00; background: #fff3cd; border: 1px solid #ffeeba; border-radius: 4px; padding: 0.2rem 0.5rem; margin-bottom: 0.4rem; display: inline-block;";
+                warning.textContent = "⚠️ Low Confidence Retrieval";
+                bubble.parentNode.insertBefore(warning, bubble);
+            }
+        });
+
+        activeSource.onmessage = function (e) {
+            const bubble = document.getElementById('streaming-bubble');
+            if (!bubble) return;
+
+            // [DONE] sentinel — stream is complete
+            if (e.data === '[DONE]') {
+                activeSource.close();
+                activeSource = null;
+                // Replace any remaining typing indicator with final text
+                if (firstToken) {
+                    // Model returned nothing — show a placeholder
+                    bubble.textContent = '…';
+                }
+                finishStream(bubble);
+                return;
+            }
+
+            // First real token: replace the typing indicator
+            if (firstToken) {
+                bubble.innerHTML = '';
+                firstToken = false;
+            }
+
+            // Unescape \\n back to real newlines, then accumulate
+            accumulated += e.data.replace(/\\n/g, '\n');
+            bubble.textContent = accumulated;
+            scrollToBottom();
+        };
+
+        activeSource.onerror = function () {
+            activeSource.close();
+            activeSource = null;
+            const bubble = document.getElementById('streaming-bubble');
+            if (bubble) {
+                if (firstToken) {
+                    bubble.innerHTML = '<em style="color: var(--error);">Connection lost. Is the LLM server running? Try again.</em>';
+                }
+                finishStream(bubble);
+            }
+            streamingActive = false;
+            updateSendBtn();
+        };
+    }
+
+    // Expose key functions to inline HTML handlers
+    window.handleKey     = handleKey;
+    window.sendMessage   = sendMessage;
+    window.autoResize    = autoResize;
+    window.updateSendBtn = updateSendBtn;
+
+})();
+</script>
+{% endblock %}

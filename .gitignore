@@ -1,0 +1,27 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+.env
+
+# Testing
+.pytest_cache/
+.coverage
+
+# Data and Logs
+data/
+logs/
+
+# Documentation and planning files
+PLAN.md
+PLAN_UPDATED.md
+Requirements_Doc.md
+architecture.md
+architecture.mmd
+Architecture.png

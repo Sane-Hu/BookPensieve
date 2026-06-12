@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+{% block title %}{{ metadata.title or 'Book Profile' }} — BookPensieve{% endblock %}
+{% block meta_description %}{{ metadata.summary[:150] if metadata.summary else 'Book profile on BookPensieve.' }}{% endblock %}
+
+{% block head %}
+<style>
+    .profile-grid {
+        display: grid;
+        grid-template-columns: 1fr 300px;
+        gap: 1.5rem;
+        align-items: start;
+    }
+    @media (max-width: 720px) {
+        .profile-grid { grid-template-columns: 1fr; }
+    }
+
+    .book-cover-accent {
+        width: 100%;
+        height: 8px;
+        border-radius: var(--radius) var(--radius) 0 0;
+        background: linear-gradient(90deg, var(--primary) 0%, var(--accent) 100%);
+    }
+
+    .meta-row {
+        display: flex;
+        justify-content: space-between;
+        padding: 0.55rem 0;
+        border-bottom: 1px solid var(--border);
+        font-size: 0.875rem;
+    }
+    .meta-row:last-child { border-bottom: none; }
+    .meta-label { color: var(--text-muted); font-weight: 500; }
+    .meta-value { color: var(--text); text-align: right; }
+
+    .quality-bar-wrap {
+        background: var(--bg-alt);
+        border-radius: var(--radius-pill);
+        height: 6px;
+        overflow: hidden;
+        margin-top: 4px;
+    }
+    .quality-bar {
+        height: 100%;
+        border-radius: var(--radius-pill);
+        background: linear-gradient(90deg, var(--primary-l), var(--primary));
+        transition: width 1s ease;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<!-- Breadcrumb -->
+<nav style="font-size: 0.82rem; color: var(--text-faint); margin-bottom: 1.5rem;">
+    <a href="/" style="color: var(--text-muted);">Library</a>
+    <span style="margin: 0 0.4rem;">›</span>
+    <span>{{ metadata.title or 'Book Profile' }}</span>
+</nav>
+
+<div class="profile-grid">
+    <!-- Left: Main card -->
+    <div>
+        <div class="card" style="padding: 0; overflow: hidden;">
+            <div class="book-cover-accent"></div>
+            <div style="padding: 2rem;">
+                <h1 class="serif" style="margin: 0 0 0.35rem; font-size: 2rem; line-height: 1.25;">
+                    {{ metadata.title or 'Untitled Book' }}
+                </h1>
+                <p class="serif" style="margin: 0 0 1.5rem; font-size: 1.1rem; color: var(--text-muted); font-style: italic;">
+                    {{ metadata.author or 'Unknown Author' }}
+                </p>
+
+                {% if metadata.tags %}
+                <div style="display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1.5rem;">
+                    {% for tag in metadata.tags %}
+                    <span class="tag">{{ tag }}</span>
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <h3 style="margin: 0 0 0.5rem; font-size: 0.875rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-faint);">Summary</h3>
+                <p style="line-height: 1.75; color: var(--text); margin: 0 0 2rem;">
+                    {{ metadata.summary or 'No summary available.' }}
+                </p>
+
+                <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+                    <a href="/chat/{{ file_hash }}" class="btn" style="font-size: 1rem; padding: 0.75rem 2rem;">
+                        💬 Start Chatting
+                    </a>
+                    <a href="/" class="btn btn-secondary">← Library</a>
+                    <form method="POST" action="/book/{{ file_hash }}/delete" onsubmit="return confirm('Are you sure you want to delete this book? This action cannot be undone and will remove all associated files and memory.');" style="margin: 0;">
+                        <button type="submit" class="btn btn-secondary" style="background: rgba(220, 53, 69, 0.1); color: #dc3545; border-color: rgba(220, 53, 69, 0.2); padding: 0.75rem 2rem;">🗑️ Delete Book</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Right: Details sidebar -->
+    <div>
+        <div class="card">
+            <h3 style="margin: 0 0 1rem; font-size: 0.9rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-faint);">Book Details</h3>
+
+            <div class="meta-row">
+                <span class="meta-label">Pages</span>
+                <span class="meta-value">{{ extraction.total_pages if extraction else metadata.total_pages or '?' }}</span>
+            </div>
+            <div class="meta-row">
+                <span class="meta-label">Language</span>
+                <span class="meta-value">{{ metadata.language | upper if metadata.language else '?' }}</span>
+            </div>
+            <div class="meta-row">
+                <span class="meta-label">Type</span>
+                <span class="meta-value">{{ metadata.book_type or '?' }}</span>
+            </div>
+
+            <!-- Extraction quality -->
+            {% set quality = extraction.extraction_quality if extraction else metadata.extraction_quality %}
+            {% if quality is not none %}
+            <div class="meta-row" style="flex-direction: column; gap: 0.35rem; border-bottom: none; padding-top: 0.75rem;">
+                <div style="display: flex; justify-content: space-between;">
+                    <span class="meta-label">Text Quality</span>
+                    {% if quality >= 0.85 %}
+                    <span class="quality-badge quality-high">{{ (quality * 100)|int }}% native</span>
+                    {% elif quality >= 0.5 %}
+                    <span class="quality-badge quality-med">{{ (quality * 100)|int }}% native</span>
+                    {% else %}
+                    <span class="quality-badge quality-low">{{ (quality * 100)|int }}% native</span>
+                    {% endif %}
+                </div>
+                <div class="quality-bar-wrap">
+                    <div class="quality-bar" style="width: {{ (quality * 100)|int }}%;"></div>
+                </div>
+                {% if extraction.ocr_pages is defined and extraction.ocr_pages > 0 %}
+                <p style="font-size: 0.75rem; color: var(--text-faint); margin: 0.2rem 0 0;">
+                    {{ extraction.ocr_pages }} page(s) processed via OCR
+                </p>
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- File info card -->
+        <div class="card" style="margin-top: 0;">
+            <h3 style="margin: 0 0 0.75rem; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-faint);">File</h3>
+            <p style="font-size: 0.8rem; color: var(--text-muted); margin: 0 0 0.4rem; word-break: break-all;">
+                {{ metadata.filename or '—' }}
+            </p>
+            <p style="font-size: 0.72rem; color: var(--text-faint); font-family: monospace; margin: 0; word-break: break-all;">
+                {{ file_hash[:24] }}…
+            </p>
+        </div>
+
+        <!-- Indexing Status card (HTMX-powered, polls while re-indexing) -->
+        <div class="card" style="margin-top: 0;">
+            {% include "_index_status_fragment.html" %}
+        </div>
+
+        <!-- Processing pipeline warning (soft failures during upload) -->
+        {% if processing_warning %}
+        <div style="
+            background: rgba(185,110,0,.1);
+            border: 1px solid rgba(185,110,0,.3);
+            border-radius: var(--radius);
+            padding: 0.75rem 1rem;
+            font-size: 0.8rem;
+            color: #7a4800;
+            line-height: 1.5;
+        ">{{ processing_warning }}</div>
+        {% endif %}
+
+    </div>{# end right sidebar #}
+</div>{# end profile-grid #}
+{% endblock %}
+

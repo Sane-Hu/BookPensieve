@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Library — BookPensieve{% endblock %}
+{% block meta_description %}Your personal BookPensieve library — browse and chat with your books.{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
+    <div>
+        <h1 class="serif" style="margin: 0; font-size: 2rem;">Your Library</h1>
+        <p style="margin: 0.4rem 0 0; color: var(--text-muted); font-size: 0.9rem;">
+            {{ books|length }} book{% if books|length != 1 %}s{% endif %} in your collection
+        </p>
+    </div>
+    <a href="/upload" class="btn">+ Add Book</a>
+</div>
+
+{% if books %}
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1.5rem;">
+    {% for book in books %}
+    <article class="card fade-in" style="
+        padding: 0;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        transition: box-shadow 0.25s ease, transform 0.25s ease;
+    "
+    onmouseenter="this.style.transform='translateY(-3px)'"
+    onmouseleave="this.style.transform='translateY(0)'">
+
+        <!-- Book spine accent bar — color varies by book type -->
+        <div style="
+            height: 5px;
+            background: linear-gradient(90deg, var(--primary) 0%, var(--accent) 100%);
+        "></div>
+
+        <div style="padding: 1.5rem; flex: 1; display: flex; flex-direction: column;">
+            <h2 class="serif" style="margin: 0 0 0.3rem; font-size: 1.15rem; line-height: 1.4;">
+                <a href="/book/{{ book.file_hash }}" style="color: var(--text);">
+                    {{ book.title or 'Untitled Book' }}
+                </a>
+            </h2>
+            <p style="margin: 0 0 0.75rem; color: var(--text-muted); font-size: 0.875rem; font-style: italic;">
+                {{ book.author or 'Unknown Author' }}
+            </p>
+
+            <p style="
+                font-size: 0.875rem;
+                color: var(--text-muted);
+                line-height: 1.6;
+                flex: 1;
+                margin: 0 0 1rem;
+                overflow: hidden;
+                display: -webkit-box;
+                -webkit-line-clamp: 3;
+                -webkit-box-orient: vertical;
+            ">
+                {% if book.summary %}{{ book.summary }}{% else %}No summary available.{% endif %}
+            </p>
+
+            <!-- Tags -->
+            {% if book.tags %}
+            <div style="display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem;">
+                {% for tag in book.tags[:4] %}
+                <span class="tag">{{ tag }}</span>
+                {% endfor %}
+                {% if book.tags|length > 4 %}
+                <span class="tag" style="background: var(--bg-alt); color: var(--text-faint);">
+                    +{{ book.tags|length - 4 }}
+                </span>
+                {% endif %}
+            </div>
+            {% endif %}
+
+            <!-- Footer row -->
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: auto;">
+                <a href="/chat/{{ book.file_hash }}" class="btn btn-sm">Chat →</a>
+                <span style="font-size: 0.8rem; color: var(--text-faint);">
+                    {{ book.total_pages }} pages
+                    {% if book.book_type and book.book_type != 'Unknown' %}
+                    · {{ book.book_type }}
+                    {% endif %}
+                </span>
+            </div>
+        </div>
+    </article>
+    {% endfor %}
+</div>
+
+{% else %}
+<div class="card" style="text-align: center; padding: 4rem 2rem;">
+    <div style="font-size: 4rem; margin-bottom: 1rem;">📚</div>
+    <h2 class="serif" style="margin: 0 0 0.5rem; color: var(--text-muted);">Your library is empty</h2>
+    <p style="color: var(--text-faint); margin-bottom: 2rem;">Upload your first book to get started.</p>
+    <a href="/upload" class="btn">Upload a Book</a>
+</div>
+{% endif %}
+{% endblock %}

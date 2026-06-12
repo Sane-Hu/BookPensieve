@@ -1,0 +1,77 @@
+{% set is_indexing = reindex_info.status == 'processing' %}
+{% set index_error  = reindex_info.status == 'error' %}
+
+<div id="index-status-card"
+     {% if is_indexing %}
+     hx-get="/book/{{ file_hash }}/index-status"
+     hx-trigger="every 3s"
+     hx-target="#index-status-card"
+     hx-swap="outerHTML"
+     {% endif %}>
+
+    <h3 style="margin: 0 0 0.75rem; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-faint);">
+        Book Index
+    </h3>
+
+    {% if is_indexing %}
+    <!-- Re-indexing in progress -->
+    <div style="display: flex; align-items: center; gap: 0.6rem; color: var(--primary);">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             style="animation: spin 1.2s linear infinite; flex-shrink: 0;">
+            <circle cx="12" cy="12" r="10" stroke-opacity=".25"/>
+            <path d="M12 2 A10 10 0 0 1 22 12" stroke-linecap="round"/>
+        </svg>
+        <span style="font-size: 0.875rem; font-weight: 500;">Indexing…</span>
+    </div>
+    <p style="font-size: 0.75rem; color: var(--text-faint); margin: 0.4rem 0 0;">
+        This page refreshes automatically every 3 seconds.
+    </p>
+
+    {% elif index_error %}
+    <!-- Indexing failed -->
+    <div style="color: var(--error); font-size: 0.875rem; margin-bottom: 0.5rem;">
+        ⚠️ Indexing failed: {{ reindex_info.message or 'Unknown error' }}
+    </div>
+
+    {% elif chunk_count > 0 %}
+    <!-- Indexed OK -->
+    <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
+        <span style="
+            display: inline-block;
+            background: rgba(86,150,75,.15);
+            color: #2e7d32;
+            border-radius: 99px;
+            padding: 0.2rem 0.65rem;
+            font-size: 0.78rem;
+            font-weight: 600;
+        ">✅ Indexed</span>
+        <span style="font-size: 0.82rem; color: var(--text-muted);">{{ chunk_count }} chunks</span>
+    </div>
+
+    {% else %}
+    <!-- Not indexed -->
+    <div style="
+        background: rgba(185,110,0,.1);
+        border-left: 3px solid #b96e00;
+        border-radius: 0 var(--radius) var(--radius) 0;
+        padding: 0.5rem 0.75rem;
+        font-size: 0.82rem;
+        color: #7a4800;
+        margin-bottom: 0.5rem;
+    ">
+        ⚠️ Not indexed — book-specific retrieval unavailable.
+        Chat will use general knowledge only.
+    </div>
+    {% endif %}
+
+    <!-- Re-index button (always visible unless indexing is running) -->
+    {% if not is_indexing %}
+    <form action="/book/{{ file_hash }}/reindex" method="post" style="margin-top: 0.6rem;">
+        <button type="submit" class="btn btn-secondary btn-sm"
+                style="width: 100%; justify-content: center;"
+                onclick="return confirm('Re-index this book? Existing index will be rebuilt.');">
+            🔄 Re-index Book
+        </button>
+    </form>
+    {% endif %}
+</div>
