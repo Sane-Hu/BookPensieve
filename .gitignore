@@ -12,6 +12,7 @@ wheels/
 
 # Testing
 .pytest_cache/
+.ruff_cache/
 .coverage
 
 # Data and Logs

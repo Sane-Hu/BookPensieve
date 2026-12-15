@@ -1,11 +1,12 @@
 import json
 import logging
 import re
-from typing import Dict, Any, List
-from langchain_openai import ChatOpenAI
-from langchain_core.prompts import PromptTemplate
-from pydantic import BaseModel, Field
+from typing import Any
+
 from langchain_core.output_parsers import PydanticOutputParser
+from langchain_core.prompts import PromptTemplate
+from langchain_openai import ChatOpenAI
+from pydantic import BaseModel, Field
 
 from src.config import settings
 
@@ -21,16 +22,21 @@ class QueryPlan(BaseModel):
 class QueryRouter:
     def __init__(self):
         self.llm = ChatOpenAI(
-            model=settings.GENERATION_MODEL, 
+            model=settings.GENERATION_MODEL,
             base_url=settings.LLM_BASE_URL,
             api_key=settings.LLM_API_KEY,
             temperature=0.0
         )
         self.parser = PydanticOutputParser(pydantic_object=QueryPlan)
 
-    async def aroute_query(self, query: str, metadata: dict, chat_history: List[Dict[str, str]] = None) -> Dict[str, Any]:
+    async def aroute_query(
+        self,
+        query: str,
+        metadata: dict,
+        chat_history: list[dict[str, str]] | None = None,
+    ) -> dict[str, Any]:
         """Determine intent and strategy for a query, considering chat history and book context."""
-        
+
         history_text = ""
         if chat_history:
             # Only take the last 4 messages for context
@@ -59,24 +65,24 @@ class QueryRouter:
             input_variables=["query", "history", "book_context"],
             partial_variables={"format_instructions": self.parser.get_format_instructions()}
         )
-        
+
         chain = prompt | self.llm
-        
+
         # We intentionally do not catch LLM exceptions here to adhere to "Never fail silently".
         # Connection errors will bubble up to the SSE generator.
         response = await chain.ainvoke({
-            "query": query, 
+            "query": query,
             "history": history_text if history_text else "None",
             "book_context": book_context
         })
-        
+
         # Try strict Pydantic parsing first
         try:
             plan = self.parser.parse(response.content)
             return plan.model_dump()
         except Exception as parse_err:
             logger.debug(f"Pydantic parsing failed: {parse_err}. Attempting regex fallback.")
-            
+
         # Regex fallback
         json_str = response.content.strip()
         match = re.search(r"```(?:json)?\s*(.*?)\s*```", json_str, re.DOTALL)
@@ -88,7 +94,7 @@ class QueryRouter:
             end = json_str.rfind('}')
             if start != -1 and end != -1:
                 json_str = json_str[start:end+1]
-                
+
         try:
             plan = json.loads(json_str)
             return {
@@ -101,7 +107,7 @@ class QueryRouter:
         except json.JSONDecodeError:
             logger.error("All JSON parsing strategies failed.")
             return {
-                "intent": "general_chat", 
+                "intent": "general_chat",
                 "search_query": query,
                 "retrieval_strategy": "none",
                 "answer_mode": "concise",

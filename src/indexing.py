@@ -1,9 +1,10 @@
 import logging
-from typing import List, Dict, Any
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_openai import OpenAIEmbeddings
-from langchain_chroma import Chroma
+from typing import Any
+
 import chromadb
+from langchain_chroma import Chroma
+from langchain_openai import OpenAIEmbeddings
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from src.config import settings
 
@@ -124,8 +125,8 @@ class DocumentIndexer:
         text_splitter = self._get_text_splitter(book_type)
         logger.info(f"Indexing '{metadata.get('title', file_hash[:12])}' (type: {book_type})")
 
-        texts: List[str] = []
-        metadatas: List[Dict[str, Any]] = []
+        texts: list[str] = []
+        metadatas: list[dict[str, Any]] = []
 
         current_section = "Unknown"
 
@@ -133,7 +134,7 @@ class DocumentIndexer:
             page_text = page.get("text", "").strip()
             if not page_text:
                 continue
-                
+
             # Use structural headings from PyMuPDF get_toc()
             headings = page.get("headings", [])
             if headings:

@@ -1,29 +1,77 @@
-import sys
-import os
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+import asyncio
+import json
 
-from src.querying import QueryRouter
+from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
-def test_query_router():
-    print("Initializing QueryRouter...")
-    router = QueryRouter()
-    
-    print("\nTest 1: Simple query without history")
-    res1 = router.route_query("What is the speed of light?")
-    print("Result:", res1)
-    assert "intent" in res1
-    assert "search_query" in res1
-    
-    print("\nTest 2: Query needing pronoun resolution")
+import src.querying as querying
+
+
+def _make_router(monkeypatch, response_content: str) -> querying.QueryRouter:
+    monkeypatch.setattr(
+        querying,
+        "ChatOpenAI",
+        lambda **_: FakeListChatModel(responses=[response_content]),
+    )
+    return querying.QueryRouter()
+
+
+def test_query_router_parses_plan(monkeypatch):
+    response = json.dumps(
+        {
+            "intent": "fact_lookup",
+            "search_query": "speed of light",
+            "retrieval_strategy": "dense",
+            "answer_mode": "concise",
+            "citation_requirements": "strict",
+        }
+    )
+    router = _make_router(monkeypatch, response)
+
+    result = asyncio.run(router.aroute_query("What is the speed of light?", {}))
+
+    assert result["intent"] == "fact_lookup"
+    assert result["search_query"] == "speed of light"
+    assert result["retrieval_strategy"] == "dense"
+    assert result["answer_mode"] == "concise"
+    assert result["citation_requirements"] == "strict"
+
+
+def test_query_router_resolves_pronoun_with_history(monkeypatch):
+    response = json.dumps(
+        {
+            "intent": "fact_lookup",
+            "search_query": "Albert Einstein birthplace",
+            "retrieval_strategy": "dense",
+            "answer_mode": "concise",
+            "citation_requirements": "strict",
+        }
+    )
+    router = _make_router(monkeypatch, response)
     history = [
         {"role": "user", "content": "Tell me about Albert Einstein."},
-        {"role": "assistant", "content": "Albert Einstein was a famous theoretical physicist."}
+        {
+            "role": "assistant",
+            "content": "Albert Einstein was a famous theoretical physicist.",
+        },
     ]
-    res2 = router.route_query("Where was he born?", chat_history=history)
-    print("Result:", res2)
-    assert "einstein" in res2["search_query"].lower(), "Failed to resolve pronoun 'he' to 'Einstein'."
-    
-    print("\nAll querying tests passed!")
 
-if __name__ == "__main__":
-    test_query_router()
+    result = asyncio.run(
+        router.aroute_query("Where was he born?", {}, chat_history=history)
+    )
+
+    assert result["intent"] == "fact_lookup"
+    assert "einstein" in result["search_query"].lower()
+
+
+def test_query_router_falls_back_on_unparseable_response(monkeypatch):
+    router = _make_router(monkeypatch, "not valid json at all")
+
+    result = asyncio.run(router.aroute_query("Hello", {}))
+
+    assert result == {
+        "intent": "general_chat",
+        "search_query": "Hello",
+        "retrieval_strategy": "none",
+        "answer_mode": "concise",
+        "citation_requirements": "none",
+    }

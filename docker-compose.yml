@@ -1,0 +1,29 @@
+services:
+  bookpensieve:
+    build: .
+    image: bookpensieve:local
+    ports:
+      - "8000:8000"
+    environment:
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:1234/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-local}
+      GENERATION_MODEL: ${GENERATION_MODEL:-google/gemma-4-e2b}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-nomic-embed-text-v1.5}
+      CHUNK_SIZE: ${CHUNK_SIZE:-1000}
+      CHUNK_OVERLAP: ${CHUNK_OVERLAP:-200}
+      EXTERNAL_CONTEXT_ENABLED: ${EXTERNAL_CONTEXT_ENABLED:-false}
+      STREAM_TIMEOUT: ${STREAM_TIMEOUT:-120}
+    volumes:
+      - data:/app/data
+      - logs:/app/logs
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  data:
+    name: bookpensieve_data
+  logs:
+    name: bookpensieve_logs

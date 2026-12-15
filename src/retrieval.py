@@ -1,10 +1,11 @@
 import logging
 import re
-from typing import Dict, Any
-from langchain_chroma import Chroma
+from typing import Any
+
 import chromadb
-from langchain_openai import OpenAIEmbeddings, ChatOpenAI
+from langchain_chroma import Chroma
 from langchain_core.prompts import PromptTemplate
+from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 
 from src.config import settings
 
@@ -57,13 +58,13 @@ class DocumentRetriever:
         chain = prompt | self.llm
         # We intentionally DO NOT catch LLM exceptions here to adhere to "Never fail silently".
         response = await chain.ainvoke({"query": query, "context": context_text})
-        
+
         content = _strip_thinking(response.content).upper()
         return "success" if "YES" in content else "low_confidence"
 
     async def aretrieve(
-        self, query_plan: Dict[str, Any], file_hash: str = None
-    ) -> Dict[str, Any]:
+        self, query_plan: dict[str, Any], file_hash: str | None = None
+    ) -> dict[str, Any]:
         """
         Retrieve relevant context chunks from ChromaDB using LangChain's retriever.
 
@@ -85,7 +86,7 @@ class DocumentRetriever:
         elif intent == "quote_lookup":
             k = 5
 
-        search_kwargs: Dict[str, Any] = {"k": k}
+        search_kwargs: dict[str, Any] = {"k": k}
         if file_hash:
             search_kwargs["filter"] = {"file_hash": file_hash}
 
@@ -95,7 +96,7 @@ class DocumentRetriever:
         )
 
         retriever = self.vector_store.as_retriever(search_kwargs=search_kwargs)
-        
+
         # We intentionally DO NOT catch ChromaDB exceptions here.
         # Database connection failures will bubble up to the UI.
         results = await retriever.ainvoke(search_query)
@@ -103,7 +104,7 @@ class DocumentRetriever:
         if not results:
             logger.info("No chunks found in vector store for this query.")
             return {
-                "contexts": [], 
+                "contexts": [],
                 "status": "no_results",
                 "missing_evidence_reason": "No semantically matching chunks found in the index for this query."
             }
