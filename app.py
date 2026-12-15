@@ -1,21 +1,22 @@
-import asyncio
-import logging
 import json
+import logging
+import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Dict, Any
+from typing import Any
 
-from fastapi import FastAPI, Request, Form, UploadFile, File, BackgroundTasks
+import httpx
+from fastapi import BackgroundTasks, FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
-from contextlib import asynccontextmanager
-import httpx
 
 from src.config import settings
-from src.ingestion import DocumentIngester
-from src.metadata import MetadataExtractor
-from src.indexing import DocumentIndexer
 from src.generation import RAGOrchestrator
+from src.indexing import DocumentIndexer
+from src.ingestion import DocumentIngester
 from src.memory import MemoryManager
+from src.metadata import MetadataExtractor
+from src.storage import write_json_atomic
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -25,34 +26,49 @@ logger = logging.getLogger(__name__)
 # Helpers shared between startup and request handlers
 # ---------------------------------------------------------------------------
 
+def _parse_bool(value: str | None) -> bool:
+    """Parse common HTML form boolean values."""
+    return (value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def _load_all_books() -> list:
     """Return all books from the processed directory."""
     books = []
     if settings.PROCESSED_DIR.exists():
         for meta_file in settings.PROCESSED_DIR.glob("*_meta.json"):
             try:
-                with open(meta_file) as f:
+                with open(meta_file, encoding="utf-8") as f:
                     books.append(json.load(f))
-            except Exception as e:
+            except (OSError, json.JSONDecodeError) as e:
                 logger.error(f"Error reading {meta_file}: {e}")
     return books
 
 
 def _load_extraction(file_hash: str) -> dict | None:
-    """Load the extraction cache for a book; return None if missing."""
+    """Load the extraction cache for a book; return None if missing or invalid."""
     cache = settings.PROCESSED_DIR / f"{file_hash}.json"
     if not cache.exists():
         return None
-    with open(cache) as f:
-        return json.load(f)
+    try:
+        with open(cache, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError) as e:
+        logger.error(f"Error reading extraction cache {cache}: {e}")
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def _load_metadata(file_hash: str) -> dict | None:
     meta = settings.PROCESSED_DIR / f"{file_hash}_meta.json"
     if not meta.exists():
         return None
-    with open(meta) as f:
-        return json.load(f)
+    try:
+        with open(meta, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError) as e:
+        logger.error(f"Error reading metadata {meta}: {e}")
+        return None
+    return data if isinstance(data, dict) else None
 
 
 # ---------------------------------------------------------------------------
@@ -90,7 +106,7 @@ async def lifespan(app: FastAPI):
         logger.info(
             f"Auto-indexing {len(missing)} book(s) that have 0 chunks in ChromaDB…"
         )
-        for fh, extraction, meta in missing:
+        for fh, _extraction, _meta in missing:
             processing_status[f"{fh}_reindex"] = {"status": "processing"}
 
         def _auto_index():
@@ -109,7 +125,6 @@ async def lifespan(app: FastAPI):
                         "message": str(e),
                     }
 
-        import threading
         threading.Thread(target=_auto_index, daemon=True).start()
     else:
         logger.info("All Library books already indexed. Nothing to do.")
@@ -122,7 +137,7 @@ async def lifespan(app: FastAPI):
 # ---------------------------------------------------------------------------
 
 app = FastAPI(lifespan=lifespan)
-templates = Jinja2Templates(directory="templates")
+templates = Jinja2Templates(directory=str(settings.TEMPLATES_DIR))
 
 ingester = DocumentIngester()
 metadata_extractor = MetadataExtractor()
@@ -130,8 +145,8 @@ indexer = DocumentIndexer()
 orchestrator = RAGOrchestrator()
 
 # In-memory state
-processing_status: Dict[str, Dict[str, Any]] = {}
-chat_memories: Dict[str, MemoryManager] = {}
+processing_status: dict[str, dict[str, Any]] = {}
+chat_memories: dict[str, MemoryManager] = {}
 
 
 def get_memory(file_hash: str) -> MemoryManager:
@@ -197,12 +212,11 @@ async def background_process_book(file_hash: str, file_path: Path):
     # Stage 1 & 2: Process Book (Extraction + Metadata)
     try:
         book_profile = process_book(file_path, file_hash)
-        
+
         # Save metadata to disk
         meta_file = settings.PROCESSED_DIR / f"{file_hash}_meta.json"
-        with open(meta_file, "w") as f:
-            json.dump(book_profile["metadata"], f, indent=2)
-            
+        write_json_atomic(meta_file, book_profile["metadata"])
+
     except Exception as e:
         logger.error(f"Process Book FAILED: {e}")
         processing_status[file_hash] = {"status": "error", "message": f"Book processing failed: {e}"}
@@ -219,7 +233,7 @@ async def background_process_book(file_hash: str, file_path: Path):
         return
 
     # Cleanup and finalize
-    processing_status[file_hash] = {"status": "completed", "metadata": book_profile["metadata"]}
+    processing_status[file_hash] = {"status": "done", "metadata": book_profile["metadata"]}
     logger.info(f"Job complete for {file_hash}")
 
 
@@ -227,7 +241,7 @@ def background_reindex(file_hash: str, extraction: dict, metadata: dict):
     """Re-index an already-processed book (force=True clears existing chunks first)."""
     # Fake a book_profile so we can reuse indexer
     book_profile = {"extraction": extraction, "metadata": metadata}
-    
+
     # Actually index it (force=True deletes old chunks first).
     try:
         logger.info(f"Re-indexing {file_hash[:12]}…")
@@ -246,6 +260,15 @@ def background_reindex(file_hash: str, extraction: dict, metadata: dict):
 # Routes
 # ---------------------------------------------------------------------------
 
+@app.get("/health")
+async def health():
+    return {
+        "status": "ok",
+        "app": settings.APP_NAME,
+        "version": settings.APP_VERSION,
+    }
+
+
 @app.get("/", response_class=HTMLResponse)
 async def library_page(request: Request):
     books = _load_all_books()
@@ -262,10 +285,17 @@ async def library_page(request: Request):
 
 
 @app.post("/settings/model")
-async def set_model(request: Request, model: str = Form(...), base_url: str = Form(...), external_context: str = Form(None)):
-    settings.GENERATION_MODEL = model
-    settings.LLM_BASE_URL = base_url
-    settings.EXTERNAL_CONTEXT_ENABLED = bool(external_context)
+async def set_model(
+    request: Request,
+    model: str = Form(...),
+    base_url: str = Form(...),
+    external_context: str | None = Form(None),
+):
+    if model.strip():
+        settings.GENERATION_MODEL = model.strip()
+    if base_url.strip():
+        settings.LLM_BASE_URL = base_url.strip().rstrip("/")
+    settings.EXTERNAL_CONTEXT_ENABLED = _parse_bool(external_context)
     global orchestrator, indexer, metadata_extractor
     orchestrator = RAGOrchestrator()
     indexer = DocumentIndexer()
@@ -289,10 +319,16 @@ async def upload_page(request: Request):
 
 @app.post("/upload")
 async def handle_upload(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
+    filename = Path((file.filename or "").replace("\\", "/")).name
+    if not filename or not filename.lower().endswith(".pdf"):
+        return HTMLResponse("<p>Only PDF files are supported.</p>", status_code=400)
+
     settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    file_path = settings.UPLOAD_DIR / file.filename
+    file_path = settings.UPLOAD_DIR / filename
     with open(file_path, "wb") as f:
-        f.write(await file.read())
+        while chunk := await file.read(1024 * 1024):
+            f.write(chunk)
+    await file.close()
 
     file_hash = ingester.compute_file_hash(file_path)
 
@@ -312,7 +348,7 @@ async def handle_upload(background_tasks: BackgroundTasks, file: UploadFile = Fi
 
     # Brand new book — full pipeline
     processing_status[file_hash] = {"status": "processing"}
-    background_tasks.add_task(background_process_book, file_path, file_hash, file.filename)
+    background_tasks.add_task(background_process_book, file_hash, file_path)
     return RedirectResponse(url=f"/processing/{file_hash}", status_code=303)
 
 
@@ -320,12 +356,12 @@ async def handle_upload(background_tasks: BackgroundTasks, file: UploadFile = Fi
 async def processing_page(request: Request, file_hash: str):
     status_info = processing_status.get(file_hash, {"status": "unknown"})
 
-    if status_info["status"] == "done":
+    if status_info["status"] in ("done", "completed"):
         if "hx-request" in request.headers:
             response = HTMLResponse("")
             response.headers["HX-Redirect"] = f"/book/{file_hash}"
             return response
-        return RedirectResponse(url=f"/book/{file_hash}")
+        return RedirectResponse(url=f"/book/{file_hash}", status_code=303)
     if status_info["status"] == "error":
         return templates.TemplateResponse(
             request=request,
@@ -334,7 +370,7 @@ async def processing_page(request: Request, file_hash: str):
                 "message": status_info.get("message", "Unknown error."),
                 "current_model": settings.GENERATION_MODEL,
                 "current_base_url": settings.LLM_BASE_URL,
-            "external_context_enabled": settings.EXTERNAL_CONTEXT_ENABLED,
+                "external_context_enabled": settings.EXTERNAL_CONTEXT_ENABLED,
             },
             status_code=500,
         )
@@ -353,23 +389,18 @@ async def processing_page(request: Request, file_hash: str):
 
 @app.get("/book/{file_hash}", response_class=HTMLResponse)
 async def book_profile(request: Request, file_hash: str):
-    meta_file = settings.PROCESSED_DIR / f"{file_hash}_meta.json"
-    if not meta_file.exists():
+    metadata = _load_metadata(file_hash)
+    if metadata is None:
         return HTMLResponse("<h1>Book not found</h1><a href='/'>Go to Library</a>", status_code=404)
 
-    with open(meta_file) as f:
-        metadata = json.load(f)
-
-    extraction_cache = settings.PROCESSED_DIR / f"{file_hash}.json"
     extraction = {}
-    if extraction_cache.exists():
-        with open(extraction_cache) as f:
-            full = json.load(f)
-            extraction = {
-                "total_pages": full.get("total_pages", "?"),
-                "extraction_quality": full.get("extraction_quality", 1.0),
-                "ocr_pages": full.get("ocr_pages", 0),
-            }
+    full = _load_extraction(file_hash)
+    if full is not None:
+        extraction = {
+            "total_pages": full.get("total_pages", "?"),
+            "extraction_quality": full.get("extraction_quality", 1.0),
+            "ocr_pages": full.get("ocr_pages", 0),
+        }
 
     chunk_count = indexer.get_chunk_count(file_hash)
     reindex_info = processing_status.get(f"{file_hash}_reindex", {})
@@ -443,13 +474,13 @@ async def delete_book(file_hash: str):
     Delete a book and all associated files/state.
     """
     logger.info(f"Deleting book with hash {file_hash}...")
-    
+
     # 1. Retrieve metadata to find filename
     metadata = _load_metadata(file_hash)
-    
+
     # 2. Delete document chunks from index
     indexer.delete_document(file_hash)
-    
+
     # 3. Remove metadata and extraction files
     meta_file = settings.PROCESSED_DIR / f"{file_hash}_meta.json"
     if meta_file.exists():
@@ -457,47 +488,44 @@ async def delete_book(file_hash: str):
             meta_file.unlink()
         except Exception as e:
             logger.error(f"Error deleting meta file {meta_file}: {e}")
-            
+
     extraction_cache = settings.PROCESSED_DIR / f"{file_hash}.json"
     if extraction_cache.exists():
         try:
             extraction_cache.unlink()
         except Exception as e:
             logger.error(f"Error deleting extraction cache {extraction_cache}: {e}")
-            
+
     # 4. Remove uploaded PDF
     if metadata and metadata.get("filename"):
-        upload_path = settings.UPLOAD_DIR / metadata["filename"]
+        upload_path = settings.UPLOAD_DIR / Path(metadata["filename"]).name
         if upload_path.exists():
             try:
                 upload_path.unlink()
             except Exception as e:
                 logger.error(f"Error deleting uploaded file {upload_path}: {e}")
-                
+
     # 5. Remove persistent scratchpad memory
     try:
         mem = get_memory(file_hash)
         mem.delete_book_memory(file_hash)
     except Exception as e:
         logger.error(f"Error deleting memory for {file_hash}: {e}")
-    
+
     # 6. Clear in-memory state
     chat_memories.pop(file_hash, None)
     processing_status.pop(file_hash, None)
     processing_status.pop(f"{file_hash}_reindex", None)
-    
+
     logger.info(f"Successfully deleted book with hash {file_hash}")
     return RedirectResponse(url="/", status_code=303)
 
 
 @app.get("/chat/{file_hash}", response_class=HTMLResponse)
 async def chat_page(request: Request, file_hash: str):
-    meta_file = settings.PROCESSED_DIR / f"{file_hash}_meta.json"
-    if not meta_file.exists():
+    metadata = _load_metadata(file_hash)
+    if metadata is None:
         return HTMLResponse("<h1>Book not found</h1><a href='/'>Go to Library</a>", status_code=404)
-
-    with open(meta_file) as f:
-        metadata = json.load(f)
 
     mem = get_memory(file_hash)
     messages = mem.get_session_history()
@@ -533,13 +561,15 @@ async def chat_stream(file_hash: str, query: str, request: Request):
 
     memory_state = list(mem.get_session_history())
     full_answer_parts: list[str] = []
+    had_error = False
 
     async def event_generator():
+        nonlocal had_error
         try:
             async for chunk in orchestrator.astream_answer(query, file_hash, memory_state):
                 if chunk == "data: [DONE]\n\n":
                     full_answer = "".join(full_answer_parts).replace("\\n", "\n")
-                    if full_answer.strip():
+                    if full_answer.strip() and not had_error:
                         # Remove the pre-added user message so update_memory can add it cleanly if needed,
                         # or just call update_memory which we tweaked to handle both.
                         # Actually, our memory.py update_memory adds both. So we must pop the user message first.
@@ -549,7 +579,9 @@ async def chat_stream(file_hash: str, query: str, request: Request):
                     yield "data: [DONE]\n\n"
                     return
                 token = chunk[6:].rstrip("\n")
-                if token:
+                if token.startswith("⚠️"):
+                    had_error = True
+                elif token:
                     full_answer_parts.append(token)
                 yield chunk
         except Exception as e:

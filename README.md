@@ -64,7 +64,7 @@ flowchart TD
 | Retrieval | `src/retrieval.py` | Semantic search, context validation, citation packaging, no-result handling |
 | Generation | `src/generation.py` | LangGraph orchestration and LCEL streaming answer synthesis |
 | Memory | `src/memory.py` | Per-book chat history and reusable scratchpad memory |
-| Evaluation | `src/evals.py`, `tests/` | Retrieval/query sanity checks and regression tests |
+| Evaluation | `tests/` | Offline unit tests for app routes, ingestion, metadata, querying, retrieval, memory, and generation helpers |
 
 ### Data Layout
 
@@ -196,6 +196,31 @@ Open:
 http://localhost:8000
 ```
 
+## Running with Docker
+
+Build and run with Docker Compose:
+
+```bash
+cp .env.example .env
+# Then set LLM_BASE_URL in .env to reach your host LLM server:
+#   LM Studio: http://host.docker.internal:1234/v1
+#   Ollama:    http://host.docker.internal:11434/v1
+docker compose up --build
+```
+
+The app is available at `http://localhost:8000` and exposes a health check at `/health`. Uploads, extracted text, ChromaDB data, and logs persist in the named Docker volumes `bookpensieve_data` and `bookpensieve_logs`. Note that `docker compose down -v` deletes those volumes and their data.
+
+Or build and run with Docker directly:
+
+```bash
+docker build -t bookpensieve .
+docker run --rm -p 8000:8000 \
+  -e LLM_BASE_URL=http://host.docker.internal:1234/v1 \
+  -v bookpensieve_data:/app/data -v bookpensieve_logs:/app/logs \
+  --add-host host.docker.internal:host-gateway \
+  bookpensieve
+```
+
 ## Usage
 
 1. Visit the **Library** at `/`.
@@ -259,12 +284,22 @@ Run the test suite:
 uv run pytest
 ```
 
+Run the linter:
+
+```bash
+uv run ruff check .
+```
+
 Useful checks while developing:
 
 ```bash
 uv run python test_stream.py
 uv run pytest tests/test_querying.py
 ```
+
+## CI
+
+The GitHub Actions workflow in `.github/workflows/ci.yml` runs on pull requests and manual dispatches. It installs dependencies with `uv`, runs `uv run ruff check .`, runs the offline `pytest` suite, and verifies that the Docker image builds (without pushing it).
 
 ## Troubleshooting
 
